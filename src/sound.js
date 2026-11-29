@@ -74,9 +74,9 @@ function noiseBuffer() {
   for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
   return noise;
 }
-function puff(dur, freq, gain) {
+function puff(dur, freq, gain, when = 0) {
   if (!on || !ac) return;
-  const t0 = ac.currentTime;
+  const t0 = ac.currentTime + when;
   const src = ac.createBufferSource();
   src.buffer = noiseBuffer();
   const bp = ac.createBiquadFilter();
@@ -112,6 +112,8 @@ export const sfx = {
   ding() { [1318.5, 1975.5, 2637].forEach((f, i) => tone({ f0: f, dur: 1.5 - i * 0.35, gain: 0.13 / (i + 1), wet: true })); },
   sparkle() { [0, 0.07, 0.14, 0.22].forEach((w, i) => tone({ f0: 1568 * Math.pow(1.189, i), dur: 0.35, gain: 0.05, when: w, wet: true })); },
   pop() { tone({ f0: 420, f1: 880, dur: 0.07, gain: 0.08 }); },
+  // chalk on a board: a few short, bright scratches
+  scribble() { for (let i = 0; i < 3; i++) puff(0.03 + Math.random() * 0.03, 2600 + Math.random() * 2400, 0.035, i * 0.065 + Math.random() * 0.02); },
 };
 
 // ---- the washing machine: filtered noise that sloshes, over a low motor hum

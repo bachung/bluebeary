@@ -21,8 +21,9 @@ const BEAR_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120">
 $$('[data-bear-svg]').forEach((el) => { el.innerHTML = BEAR_SVG; });
 
 // ---------- smooth scroll ----------
+let lenis = null;
 if (!reduce) {
-  try { new Lenis({ autoRaf: true, anchors: true, lerp: 0.11 }); } catch (e) { /* native scroll is fine */ }
+  try { lenis = new Lenis({ autoRaf: true, anchors: true, lerp: 0.11 }); } catch (e) { /* native scroll is fine */ }
 }
 
 // ---------- type: bouncy hero letters, and headlines that rise in word by word ----------
@@ -210,6 +211,12 @@ soundBtn.addEventListener('click', () => {
 addEventListener('bluebeary:grab', () => sfx.grab());
 addEventListener('bluebeary:release', () => sfx.whee());
 addEventListener('bluebeary:land', (e) => sfx.plop(e.detail.v));
+addEventListener('bluebeary:solve', (e) => {
+  const { phase } = e.detail;
+  if (phase === 'start') sfx.pop();
+  else if (phase === 'scribble') sfx.scribble();
+  else if (phase === 'solved') { sfx.ding(); setTimeout(() => sfx.sparkle(), 300); }
+});
 
 // ---------- bedtime mode ----------
 const themeBtn = $('#theme');
@@ -239,7 +246,11 @@ function showSkill(btn, manual) {
 skillBtns.forEach((btn) => {
   btn.addEventListener('pointerenter', (e) => { if (e.pointerType === 'mouse') showSkill(btn, true); });
   btn.addEventListener('focus', () => showSkill(btn, true));
-  btn.addEventListener('click', () => { showSkill(btn, true); if (btn.dataset.pose === 'hug') bear?.hug(); });
+  btn.addEventListener('click', () => {
+    showSkill(btn, true);
+    if (btn.dataset.pose === 'hug') bear?.hug();
+    if (btn.dataset.pose === 'factor') runFactor();
+  });
 });
 const skillList = $('#skills');
 skillList.addEventListener('pointerenter', (e) => { if (e.pointerType === 'mouse') skillHover = true; });
@@ -250,12 +261,45 @@ new IntersectionObserver(([e]) => {
   tricksOn = e.isIntersecting;
   if (!tricksOn) { skillAuto = -1; showSkill(null, false); }
 }, { threshold: 0.55 }).observe(tricksSlot);
-setInterval(() => {
+// ---------- factoring in polynomial time (small numbers only) ----------
+const PROBLEMS = [
+  { q: '2002', a: '2 × 7 × 11 × 13', note: 'the year he arrived' },
+  { q: 'x² + 5x + 6', a: '(x + 2)(x + 3)', note: 'showed his work' },
+  { q: '3221', op: 'is', a: 'prime!', note: 'his style number' },
+  { q: 'x² − 1', a: '(x − 1)(x + 1)', note: 'difference of squares' },
+  { q: '91', a: '7 × 13', note: 'a classic trick question' },
+  { q: 'x³ − x', a: 'x(x − 1)(x + 1)', note: 'no calculator' },
+  { q: '9', a: '3 × 3', note: 'his height in inches' },
+];
+let probAt = 0;
+function nextProblem() { return PROBLEMS[probAt++ % PROBLEMS.length]; }
+(function autoDemo() {
   // left alone, he runs through his repertoire by himself
-  if (!tricksOn || skillHover || performance.now() < skillLock || document.hidden) return;
-  skillAuto = (skillAuto + 1) % skillBtns.length;
-  showSkill(skillBtns[skillAuto], false);
-}, 2600);
+  let wait = 2600;
+  if (!tricksOn || skillHover || performance.now() < skillLock || document.hidden) wait = 700;
+  else {
+    skillAuto = (skillAuto + 1) % skillBtns.length;
+    const btn = skillBtns[skillAuto];
+    showSkill(btn, false);
+    if (btn.dataset.pose === 'factor' && bear) wait = Math.max(wait, bear.solve(nextProblem()) + 700);
+  }
+  setTimeout(autoDemo, wait);
+})();
+
+const narrow = matchMedia('(max-width: 860px)');
+function runFactor() {
+  if (!bear) return;
+  const go = () => { const ms = bear.solve(nextProblem()); if (ms) skillLock = performance.now() + ms + 2500; };
+  // on phones the bear sits above the list of tricks: bring him back into view first, with room for his thought bubble
+  const r = tricksSlot.getBoundingClientRect();
+  const seenFrac = (Math.min(r.bottom, innerHeight) - Math.max(r.top, 0)) / r.height;
+  if (narrow.matches && seenFrac < 0.75) {
+    const top = r.top + scrollY - 150;
+    if (lenis) lenis.scrollTo(top, { duration: 0.9 });
+    else scrollTo({ top, behavior: reduce ? 'auto' : 'smooth' });
+    setTimeout(go, reduce ? 50 : 950);
+  } else go();
+}
 
 // ---------- bath day ----------
 const washBtn = $('#washBtn');

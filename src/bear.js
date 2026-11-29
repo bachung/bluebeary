@@ -55,7 +55,7 @@ const limbFn = (L, r0, r1, flat, sole) => (x, y, z, o) => {
 // ---------- tricks ----------
 // ax: arms swing forward, az: arms lift out to the side (null = his relaxed "open" rest),
 // hp / hr: head pitch / roll, legs: hip angle (-1.3 = sitting, legs out in front).
-const POSE_DEFAULT = { ax: -0.28, az: null, hp: 0, hr: 0, eyes: 1, ears: 0, dance: 0, bounce: 0, beckon: 0, lean: 0, legs: -1.3 };
+const POSE_DEFAULT = { ax: -0.28, az: null, hp: 0, hr: 0, eyes: 1, ears: 0, dance: 0, bounce: 0, beckon: 0, think: 0, lean: 0, legs: -1.3 };
 const POSES = {
   rest: {},
   still: {},
@@ -64,9 +64,14 @@ const POSES = {
   nap: { ax: -0.22, az: 0.42, hp: 0.3, eyes: 0 },
   listen: { hr: 0.27, ears: 1 },
   dance: { dance: 1 },
+  factor: { think: 1, hp: -0.06, hr: -0.14 }, // paw on his chin, pondering
+  eureka: { ax: 0.05, az: 2.15, bounce: 1, hp: -0.08 }, // got it!
   tuck: { ax: -0.5, az: 0.32, legs: -0.95 }, // inside the washer
   dangle: { ax: -0.1, az: 0.55, legs: -0.42 }, // held up by the scruff
 };
+
+// the "thinker": [screen-left arm folded across his tummy, screen-right paw up at his chin]
+const THINK = [{ x: -1.0, z: 0.56 }, { x: -1.8, z: -0.68 }];
 
 export function createBear(canvas, { slots: slotEls, fx, hot }) {
   const coarse = matchMedia('(pointer: coarse)').matches;
@@ -365,6 +370,7 @@ export function createBear(canvas, { slots: slotEls, fx, hot }) {
   anchor('belly', inner, 0, -0.66, 0.76);
   anchor('paw', legs[1], 0, -0.78, 0);
   anchor('boop', face, nosePos.x, nosePos.y, nosePos.z + 0.12);
+  anchor('crown', face, 0, 0.84, 0.12);
 
   // ---------- the washing machine ----------
   const washer = createWasher();
@@ -404,7 +410,7 @@ export function createBear(canvas, { slots: slotEls, fx, hot }) {
 
   // ---------- state ----------
   const S = { x: 0, y: 0, vx: 0, vy: 0, s: 0, ry: 0, init: false };
-  const P = { ax: -0.28, az: 0.82, hp: 0, hr: 0, eyes: 1, ears: 0, dance: 0, bounce: 0, beckon: 0, lean: 0, legs: -1.3 };
+  const P = { ax: -0.28, az: 0.82, hp: 0, hr: 0, eyes: 1, ears: 0, dance: 0, bounce: 0, beckon: 0, think: 0, lean: 0, legs: -1.3 };
   const mouse = { x: 0, y: 0, active: false };
   const wLook = { x: 0, y: 0 };
   const wash = { running: false, t: 0, angle: 0, omega: 0, suds: 0.3, fluffy: 0, dizzy: 0, left: -1, done: 0 };
@@ -426,6 +432,8 @@ export function createBear(canvas, { slots: slotEls, fx, hot }) {
   let gFrames = 0, gAcc = 0, gN = 0;
   let press = null, carrying = false, released = false, airborne = false, lpTimer = 0, touchBlock = null;
   const carry = { dx: 0, dy: 0, s: 0 };
+  const solve = { on: false, t: 0, phase: '', el: null, dots: [], w: 0, h: 0, scrT: 0, mode: '', pos: null };
+  let ponderT = 0;
   let hoverKind = null;
   const api = { onHover: null, onFrame: null };
   const v3 = new THREE.Vector3();
@@ -471,6 +479,64 @@ export function createBear(canvas, { slots: slotEls, fx, hot }) {
     burst(bx, by, isNose ? 4 : 10);
     if (isNose) spawn('boop', bx, by - 26, 'boop!');
     emit('bluebeary:hug', { nose: isNose });
+  }
+
+  // ---------- factoring in polynomial time: a thought bubble works out a (small) sum, then he celebrates ----------
+  const SOLVE = { think: 1.9, eureka: 3.3, out: 4.3, end: 4.8 };
+  const esc = (v) => String(v).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+  function mathBurst(x, y, n) {
+    const SYMS = ['×', '÷', '+', '−', '=', 'π', '√', '∑', '∞', '²', 'x', '%'];
+    const COLS = ['var(--blue-deep)', 'var(--blush-deep)', '#5f9a4d', 'var(--tan)'];
+    for (let i = 0; i < n; i++) {
+      const m = spawn('mathbit', x, y, SYMS[(Math.random() * SYMS.length) | 0]);
+      if (!m) return;
+      const a = -Math.PI / 2 + (Math.random() * 2 - 1) * 1.35;
+      const d = 90 + Math.random() * 150;
+      m.style.setProperty('--dx', (Math.cos(a) * d).toFixed(0) + 'px');
+      m.style.setProperty('--dy', (Math.sin(a) * d).toFixed(0) + 'px');
+      m.style.setProperty('--r', (Math.random() * 120 - 60).toFixed(0) + 'deg');
+      m.style.setProperty('--s', (0.8 + Math.random() * 0.9).toFixed(2));
+      m.style.setProperty('--c', COLS[i % COLS.length]);
+      m.style.animationDelay = i * 25 + 'ms';
+    }
+  }
+  function endSolve(cancelled) {
+    if (!solve.on) return;
+    solve.on = false;
+    solve.phase = '';
+    for (const el of [solve.el, ...solve.dots]) el?.remove();
+    solve.el = null;
+    solve.dots = [];
+    emit('bluebeary:solve', { phase: cancelled ? 'cancel' : 'end' });
+  }
+  function startSolve(prob) {
+    if (!fx || !prob || washT > 0.5 || carrying || S.s < 40) return 0;
+    endSolve(true);
+    const el = document.createElement('div');
+    el.className = 'mb';
+    el.innerHTML = `<div class="mb-box"><div class="mb-line"><span class="mb-q">${esc(prob.q)}</span><span class="mb-op">${esc(prob.op || '=')}</span>`
+      + `<span class="mb-slot"><span class="mb-a">${esc(prob.a)}</span><span class="mb-dots"><i></i><i></i><i></i></span></span></div>`
+      + `<div class="mb-note"><span class="mb-wait">thinking very hard…</span><span class="mb-done">${prob.note ? esc(prob.note) + ' · ' : ''}<b>polynomial time ✓</b></span></div>`
+      + '<span class="mb-stamp">Q.E.D.</span></div>';
+    fx.appendChild(el);
+    solve.dots = [0, 1].map((i) => {
+      const d = document.createElement('span');
+      d.className = `mb-dot mb-dot${i}`;
+      fx.appendChild(d);
+      return d;
+    });
+    const box = el.firstElementChild;
+    solve.w = box.offsetWidth;
+    solve.h = box.offsetHeight;
+    solve.el = el;
+    solve.on = true;
+    solve.t = 0;
+    solve.scrT = 0.45;
+    solve.mode = '';
+    solve.pos = null;
+    solve.phase = 'think';
+    emit('bluebeary:solve', { phase: 'start' });
+    return SOLVE.end * 1000;
   }
 
   function startWash() {
@@ -674,6 +740,7 @@ export function createBear(canvas, { slots: slotEls, fx, hot }) {
 
     const washerOn = !!washRect && washRect.on;
     if (!hasTarget && S.s < 3 && !washerOn) {
+      if (solve.on) endSolve(true);
       if (!cleared) { renderer.clear(); cleared = true; }
       if (hot) hot.layer.classList.remove('on');
       api.onFrame?.({ x: S.x, y: S.y, s: 0, show: false });
@@ -717,8 +784,31 @@ export function createBear(canvas, { slots: slotEls, fx, hot }) {
     sun.intensity = lerp(2.3, 1.1, nightT);
     sun.color.lerpColors(PAL.day.key, PAL.night.key, nightT);
 
+    // ---- factoring: think, solve, celebrate
+    if (solve.on) {
+      solve.t += Math.min(raw / 1000, 0.25);
+      if (carrying || washT > 0.5) endSolve(true);
+      else if (solve.phase === 'think') {
+        solve.scrT -= Math.min(raw / 1000, 0.25);
+        if (solve.scrT < 0) { solve.scrT = 0.3 + Math.random() * 0.25; emit('bluebeary:solve', { phase: 'scribble' }); }
+        if (solve.t > SOLVE.think) {
+          solve.phase = 'eureka';
+          solve.el.classList.add('solved');
+          squashV += 4;
+          const c = project(anchors.crown);
+          if (!reduce) mathBurst(c.x, c.y, 14);
+          emit('bluebeary:solve', { phase: 'solved' });
+        }
+      } else if (solve.phase === 'eureka' && solve.t > SOLVE.eureka) solve.phase = 'hold';
+      else if (solve.phase === 'hold' && solve.t > SOLVE.out) {
+        solve.phase = 'out';
+        for (const el of [solve.el, ...solve.dots]) el.classList.add('out');
+      } else if (solve.phase === 'out' && solve.t > SOLVE.end) endSolve(false);
+    }
+
     // ---- which trick is he doing?
-    const active = washT > 0.5 ? 'tuck' : carrying ? 'dangle' : night ? 'nap' : pose;
+    const active = washT > 0.5 ? 'tuck' : carrying ? 'dangle'
+      : solve.phase === 'think' ? 'factor' : solve.phase === 'eureka' ? 'eureka' : night ? 'nap' : pose;
     const tp = POSES[active] || POSES.rest;
     const open = 0.82 - love * 0.34;
     const kq = 1 - Math.exp(-dt * 7);
@@ -756,6 +846,7 @@ export function createBear(canvas, { slots: slotEls, fx, hot }) {
     let ty_ = Math.sin(t * 0.6) * 0.16;
     let tp_ = Math.sin(t * 0.43) * 0.05;
     if (active === 'nap') { ty_ = 0.12; tp_ = 0.02; }
+    else if (active === 'factor') { ty_ = -0.12 + Math.sin(t * 0.7) * 0.08; tp_ = -0.2; }
     else if (washT > 0.5) { ty_ = 0; tp_ = 0; }
     else if (mouse.active && !reduce && !carrying) {
       ty_ = clamp(((mouse.x - S.x) / vw) * 2.2, -0.62, 0.62);
@@ -788,6 +879,7 @@ export function createBear(canvas, { slots: slotEls, fx, hot }) {
       pitch * 0.7 + love * 0.07 + P.hp,
       yaw * 0.72,
       -flop * 0.35 + love * 0.1 + Math.sin(t * 0.9) * 0.014 + P.hr + Math.sin(t * 6 + 1) * 0.1 * P.dance + Math.sin(t * 8) * 0.24 * wash.dizzy
+        + Math.sin(t * 1.7) * 0.05 * P.think
     );
     ears.forEach((e, i) => {
       e.rotation.z = e.userData.rz + Math.sin(t * 22 + i * 2.1) * 0.2 * P.ears * (0.5 + 0.5 * Math.sin(t * 2.4));
@@ -802,6 +894,11 @@ export function createBear(canvas, { slots: slotEls, fx, hot }) {
         + sx * Math.sin(t * 6 + i * Math.PI) * 0.5 * P.dance + sx * Math.sin(t * 5.2) * 0.12 * P.bounce;
       let x = P.ax - squeeze * 0.75;
       if (i === 1 && wave > 0) { z = lerp(z, 2.35 + Math.sin(t * 10) * 0.26, wave); x = lerp(x, 0.12, wave); }
+      if (P.think > 0.001) {
+        const tap = i ? Math.sin(t * 6.5) * 0.05 * (0.5 + 0.5 * Math.sin(t * 1.2)) : 0; // drumming on his chin
+        x = lerp(x, THINK[i].x + tap, P.think);
+        z = lerp(z, THINK[i].z, P.think);
+      }
       a.rotation.set(x, 0, z);
     });
     legs.forEach((l, i) => {
@@ -819,6 +916,8 @@ export function createBear(canvas, { slots: slotEls, fx, hot }) {
       if (blinkP > 0) { blinkP -= dt; lid = 1 - Math.sin((1 - Math.max(blinkP, 0) / 0.16) * Math.PI) * 0.92; }
       lid = Math.min(lid, 1 - fling * 0.8);
     }
+    if (P.think > 0.5) lid = Math.min(lid, 0.62);
+    lid *= 1 + 0.16 * P.bounce;
     eyes.forEach((e) => { e.scale.y = EYE[1] * lid; });
 
     shadow.material.opacity += ((1 - washT) * (carrying ? 0.3 : 1) - shadow.material.opacity) * kl;
@@ -848,6 +947,70 @@ export function createBear(canvas, { slots: slotEls, fx, hot }) {
     if (active === 'nap' && S.s > 60) {
       zT -= dt;
       if (zT < 0) { zT = 1.5; spawn('zzz', S.x + S.s * 0.16, S.y - S.s * 0.42, 'z'); }
+    }
+    if (active === 'factor' && S.s > 60 && !reduce) {
+      ponderT -= dt;
+      if (ponderT < 0) {
+        ponderT = 0.8 + Math.random() * 0.5;
+        const side = Math.random() < 0.5 ? -1 : 1;
+        const c = project(anchors.crown);
+        const m = spawn('ponder', c.x + side * S.s * (0.26 + Math.random() * 0.1), c.y + S.s * 0.1, solve.on ? ['?', '÷', '×', '√', '?'][(Math.random() * 5) | 0] : '?');
+        if (m) {
+          m.style.setProperty('--dx', (side * (12 + Math.random() * 22)).toFixed(0) + 'px');
+          m.style.setProperty('--r', (side * (6 + Math.random() * 14)).toFixed(0) + 'deg');
+        }
+      }
+    }
+    if (solve.on && solve.el) {
+      const c = project(anchors.crown);
+      const w = solve.w;
+      const h = solve.h;
+      const TOP = 72;
+      const EDGE = 10;
+      const STAMP = 14; // the Q.E.D. stamp hangs over the top-right corner
+      const headR = S.s * 0.3;
+      const place = (m) => {
+        let x = c.x - w * 0.5 + S.s * 0.05;
+        let y = c.y - S.s * 0.1 - h;
+        if (m === 'right') { x = c.x + headR + S.s * 0.06; y = c.y + S.s * 0.14 - h; }
+        if (m === 'left') { x = c.x - headR - S.s * 0.06 - w; y = c.y + S.s * 0.14 - h; }
+        return [clamp(x, EDGE, Math.max(EDGE, vw - w - EDGE - STAMP)), clamp(y, TOP, Math.max(TOP, vh - h - EDGE))];
+      };
+      const cover = ([x, y]) => Math.max(0, Math.min(x + w, c.x + headR) - Math.max(x, c.x - headR)) * Math.max(0, Math.min(y + h, c.y + headR * 2) - Math.max(y, c.y - 6));
+      const MODES = ['above', 'right', 'left'];
+      if (!solve.mode) {
+        // start wherever the bubble covers the least of him (ties go to the first choice)
+        let best = Infinity;
+        for (const m of MODES) {
+          const a = cover(place(m)) * (m === 'above' ? 1 : 1.15);
+          if (a < best - 1) { best = a; solve.mode = m; }
+        }
+      } else {
+        // if he moves underneath it (sitting up from a nap, say), drift somewhere clearer
+        const cur = cover(place(solve.mode));
+        if (cur > 600) {
+          for (const m of MODES) if (m !== solve.mode && cover(place(m)) < cur * 0.5) { solve.mode = m; break; }
+        }
+      }
+      const mode = solve.mode;
+      const [gx, gy] = place(mode);
+      if (!solve.pos) solve.pos = [gx, gy];
+      else {
+        const k = 1 - Math.exp(-dt * 9);
+        solve.pos[0] += (gx - solve.pos[0]) * k;
+        solve.pos[1] += (gy - solve.pos[1]) * k;
+      }
+      const [bx, by] = solve.pos;
+      solve.el.style.translate = `${bx.toFixed(1)}px ${by.toFixed(1)}px`;
+      // the little thought-trail circles, from the bubble back to his head
+      const from = mode === 'above' ? [bx + w * 0.5, by + h] : mode === 'right' ? [bx + 20, by + h - 4] : [bx + w - 20, by + h - 4];
+      const to = mode === 'above' ? [c.x + S.s * 0.03, c.y] : [c.x + (mode === 'right' ? 1 : -1) * headR * 0.72, c.y + S.s * 0.15];
+      const room = Math.hypot(to[0] - from[0], to[1] - from[1]) > 30 && (mode !== 'above' || from[1] < to[1] - 10);
+      solve.dots.forEach((d, i) => {
+        const k = i ? 0.72 : 0.38;
+        d.style.translate = `${lerp(from[0], to[0], k).toFixed(1)}px ${lerp(from[1], to[1], k).toFixed(1)}px`;
+        d.style.opacity = room ? '' : '0';
+      });
     }
     if (sparkT > 0) {
       sparkT -= dt;
@@ -930,7 +1093,7 @@ export function createBear(canvas, { slots: slotEls, fx, hot }) {
 
   // ?debug exposes a read-only peek at his state (handy for tests)
   if (/[?&]debug\b/.test(location.search)) {
-    window.__bear = { S, P, wash, get press() { return press; }, get washT() { return washT; }, get carrying() { return carrying; }, get seen() { return seen; }, get level() { return level; }, get pose() { return pose; } };
+    window.__bear = { S, P, wash, get press() { return press; }, get washT() { return washT; }, get carrying() { return carrying; }, get seen() { return seen; }, get level() { return level; }, get pose() { return pose; }, THINK, solve };
   }
   Object.assign(api, {
     hug: () => hug(false),
@@ -938,10 +1101,11 @@ export function createBear(canvas, { slots: slotEls, fx, hot }) {
     setTurn: (v) => { turn = v || 0; },
     setNight: (v) => { night = !!v; },
     setPose: (name) => { pose = POSES[name] ? name : 'rest'; },
+    solve: (prob) => startSolve(prob),
     startWash,
     portrait,
     // is he sitting calmly in the open (a good moment for a portrait)?
-    isCalm: () => S.init && !carrying && !airborne && washT < 0.05 && seen > 4.2 && pose === 'rest' && !night && Math.abs(squash) < 0.02,
+    isCalm: () => S.init && !carrying && !airborne && washT < 0.05 && seen > 4.2 && pose === 'rest' && !solve.on && !night && Math.abs(squash) < 0.02,
     setLove: (v) => {
       love = clamp(v, 0, 1);
       furCol.value.lerpColors(PAL.fur[0], PAL.fur[1], love);
