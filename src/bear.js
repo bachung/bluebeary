@@ -231,7 +231,6 @@ export function createBear(canvas, { slots: slotEls, fx, hot }) {
     furPart(armGeo, a, { self: sx < 0 ? 3 : 4 }).position.set(0, -0.52, 0);
     arms.push(a);
   }
-  const UPV = new THREE.Vector3(0, 1, 0);
   const BACK = new THREE.Vector3(0, 0, -1);
   const ray = new THREE.Raycaster();
   const probe = new THREE.Mesh(headGeo, new THREE.MeshBasicMaterial());
@@ -248,20 +247,9 @@ export function createBear(canvas, { slots: slotEls, fx, hot }) {
     l.rotation.set(-1.3, 0, sx * 0.3);
     inner.add(l);
     occluder(l, 0, -0.4, 0, 0.36);
-    const off = new THREE.Vector3(0, -0.36, 0);
-    // mint foot pads on the soles
-    furPart(legGeo, l, { self: sx < 0 ? 5 : 6, patch: [0, 0, 0.27, 0.26], patchMode: [2, 0.29] }).position.copy(off);
+    // plain mint foot pads on the soles
+    furPart(legGeo, l, { self: sx < 0 ? 5 : 6, patch: [0, 0, 0.27, 0.26], patchMode: [2, 0.29] }).position.set(0, -0.36, 0);
     legs.push(l);
-    // the little cross sewn into each sole, laid onto the surface
-    for (const axis of [0, 1]) {
-      const pts = [];
-      for (let i = 0; i <= 12; i++) {
-        const u = -0.14 + (0.28 * i) / 12;
-        const h = cast(legGeo, new THREE.Vector3(axis ? u : 0, -4, axis ? 0 : u), UPV);
-        if (h) pts.push(h.point.clone().add(off).add(new THREE.Vector3(0, -FUR * 0.82, 0)));
-      }
-      if (pts.length > 2) l.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 24, 0.0105, 6), threadMat));
-    }
   }
 
   // ---------- face: everything is ray-cast onto the plush so it sits exactly on the surface ----------
